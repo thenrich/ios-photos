@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  PhotoShare - S3 bucket where each photo can be read only by someone who knows its exact,
+  unguessable link (listing is never allowed), plus an upload-only IAM user for the app.
+
+Parameters:
+  RetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Photos (and their links) are deleted automatically after this many days.
+
+Resources:
+  PhotoBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      # ACLs stay blocked. A bucket policy is allowed so photos under p/ can be read by exact URL.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: false
+        RestrictPublicBuckets: false
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpirePhotos
+            Status: Enabled
+            Prefix: p/
+            ExpirationInDays: !Ref RetentionDays
+
+  PhotoBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PhotoBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Read a single photo by its exact key. There is deliberately no s3:ListBucket,
+          # so nobody can see what's in the bucket; missing keys just return 403.
+          - Sid: ReadPhotoByExactLink
+            Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${PhotoBucket.Arn}/p/*"
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt PhotoBucket.Arn
+              - !Sub "${PhotoBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  UploaderUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: PhotoShareUploadOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${PhotoBucket.Arn}/p/*"
+
+Outputs:
+  BucketName:
+    Description: Put this in AppConfig.bucketName
+    Value: !Ref PhotoBucket
+  Region:
+    Description: Put this in AppConfig.region
+    Value: !Ref AWS::Region
+  UploaderUserName:
+    Description: Create an access key for this IAM user and put it in AppConfig
+    Value: !Ref UploaderUser

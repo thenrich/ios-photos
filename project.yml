@@ -1,0 +1,36 @@
+# Generate the Xcode project with:  brew install xcodegen && xcodegen
+name: PhotoShare
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  AWSSDKSwift:
+    url: https://github.com/awslabs/aws-sdk-swift
+    from: 1.0.0
+targets:
+  PhotoShare:
+    type: application
+    platform: iOS
+    sources: [PhotoShare]
+    dependencies:
+      - package: AWSSDKSwift
+        product: AWSS3
+    scheme: {}            # shared scheme, needed for command-line/CI builds
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO   # HTTPS only, skips export question in TestFlight
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.photoshare   # change to your own
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: PhotoShare
+        INFOPLIST_KEY_NSCameraUsageDescription: "The camera is used to take photos to share with customers."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait
