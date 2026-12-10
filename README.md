@@ -2,25 +2,30 @@
 
 An iOS app for taking photos of a customer and sending them up to 5 of them.
 
-**Flow:** customer name and phone → camera (take as many photos as you like) → choose up to 5 → **Show QR Codes** or **Send via SMS**.
+**Flow:** customer name (plus optional mobile number and email) → camera (take as many photos as you like) → choose up to 5 → **Show QR Codes**, **Send via SMS** or **Send via Email**.
 
 ## How it works
 
-- Each chosen photo is uploaded straight from the iPhone to S3 as `p/<random>.jpg`, using the official AWS SDK for Swift. There's no server in between.
+- Each chosen photo is uploaded straight from the iPhone to S3 as `p/<name>-<last 4 digits>/<random>.jpg` (e.g. `p/jane-doe-4567/Xk3…Q.jpg`), using the official AWS SDK for Swift. There's no server in between.
 - `<random>` is 32 bytes from iOS's secure random generator (`SecRandomCopyBytes`), written as 43 URL-safe characters. **Each photo gets its own link**, and nobody can guess it.
 - **Show QR Codes** shows one QR code per photo. The customer scans one, then you swipe to the next.
 - **Send via SMS** opens Messages with the customer's number and all the links already filled in, one per line. Staff tap Send. In iMessage the photos usually appear as previews.
+- **Send via Email** opens Mail with the customer's address, the subject *Your photos* and the same links filled in. If Apple Mail has no account set up, it opens the default mail app (Gmail, Outlook, …) instead.
+- The mobile number and email are optional on the first screen. If you tap SMS or Email without the needed detail, the app asks for it before sending.
 - A link opens the photo itself. To keep it, the customer presses and holds it, then taps *Save to Photos* (iPhone) or *Download image* (Android).
 - The bucket allows reading a photo **only at its exact address**. Listing the bucket is never allowed, so nobody can browse it.
 - The app's AWS key can only **add** photos: it can't read, list or delete anything.
 - Photos are deleted automatically after `RetentionDays` (30 by default).
 
-## 1. Create the AWS resources (about 5 minutes, in the AWS console)
+## 1. Create the AWS resources (AWS console)
 
-1. **CloudFormation → Create stack → With new resources**. Upload `aws/photoshare-bucket.yaml` and name the stack `photoshare`. Leave `RetentionDays` at 30 or change it. Tick *"I acknowledge that AWS CloudFormation might create IAM resources"*, then create the stack.
-   - If it fails on the bucket policy with an *Access Denied* / *BlockPublicPolicy* error, your **account-level** Block Public Access is on. Go to S3 → *Block Public Access settings for this account*, turn off the two "…bucket policies" options, then delete and recreate the stack.
-2. Open the stack's **Outputs** tab and note `BucketName`, `Region` and `UploaderUserName`.
-3. **IAM → Users →** *(UploaderUserName)* **→ Security credentials → Create access key**. Choose *"Application running outside AWS"* and copy the **Access key ID** and **Secret access key**. The secret is shown only once.
+1. **S3 → Create bucket.** Use a name with no dots (this project uses `rootform-photos` in `us-east-1`). Keep ACLs disabled and untick *Block all public access*.
+2. **Bucket → Permissions → Bucket policy:** allow `s3:GetObject` on `arn:aws:s3:::BUCKET/p/*` only, and deny requests that aren't HTTPS. Never allow `s3:ListBucket` publicly.
+3. **Optional, Management → Lifecycle rule:** limit it to the prefix `p/` and expire objects after 30 days.
+4. **IAM → create user `photoshare-uploader`** with only this inline policy, then create an access key (*Application running outside AWS*):
+   ```json
+   { "Version": "2012-10-17", "Statement": [{ "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::BUCKET/p/*" }] }
+   ```
 
 ## 2. Configure the app
 
@@ -56,9 +61,9 @@ If an upload fails with *RequestTimeTooSkewed*, the phone's clock is wrong. Turn
 ## 5. Clean up afterwards
 
 Once customers have had time to save their photos:
-1. **IAM →** *(uploader user)* **→ Security credentials**: delete the access key.
-2. **S3 →** the bucket **→ Empty**.
-3. **CloudFormation →** the `photoshare` stack **→ Delete**.
+
+1. **IAM →** `photoshare-uploader` **→ Security credentials**: delete the access key.
+2. **S3 →** the bucket **→ Empty**, then **Delete**.
 
 After that, all links stop working.
 

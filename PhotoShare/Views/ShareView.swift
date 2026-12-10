@@ -1,10 +1,12 @@
 import MessageUI
 import SwiftUI
 
-/// Uploads the selected photos (each gets its own link), then either
-/// shows one QR code per photo or texts all the links in one message.
+/// Uploads the selected photos (each gets its own link), then shows one QR code per photo,
+/// texts all the links, or emails all the links.
+/// SMS needs a mobile number and email needs an address; if one is missing, the app asks for it first.
 struct ShareView: View {
     @Environment(PhotoSession.self) private var session
+    @Environment(\.openURL) private var openURL
     let onFinish: () -> Void
 
     private enum UploadState {
@@ -14,17 +16,34 @@ struct ShareView: View {
         case failed(String)
     }
 
-    private enum Action { case qr, sms }
+    private enum Action { case qr, sms, email }
+
+    private struct Notice: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+    }
 
     @State private var state: UploadState = .idle
     @State private var qrImages: [UIImage] = []
     @State private var showQR = false
-    @State private var showComposer = false
-    @State private var showCannotText = false
+
+    @State private var showSMSComposer = false
+    @State private var showMailComposer = false
     @State private var textSent = false
+    @State private var emailSent = false
+
+    // Prompts for a missing/invalid phone number or email.
+    @State private var askPhone = false
+    @State private var askEmail = false
+    @State private var phoneDraft = ""
+    @State private var emailDraft = ""
+
+    @State private var notice: Notice?
     @State private var confirmFinish = false
 
     private let uploader = S3Uploader()
+    private let emailSubject = "Your photos"
 
     private var links: [URL]? {
         if case .uploaded(let urls) = state { return urls }
@@ -52,9 +71,36 @@ struct ShareView: View {
                               systemImage: "qrcode")
                             .frame(maxWidth: .infinity)
                     }
+
                     Button { perform(.sms) } label: {
-                        Label("Send via SMS to \(session.phoneNumber)", systemImage: "message.fill")
+                        Label(session.normalizedPhone == nil ? "Send via SMS" : "Send via SMS to \(session.phoneNumber)",
+                              systemImage: "message.fill")
                             .frame(maxWidth: .infinity)
+                    }
+                    // Alerts are attached to separate views so they don't conflict.
+                    .alert("Customer’s mobile number", isPresented: $askPhone) {
+                        TextField("Mobile number", text: $phoneDraft)
+                            .keyboardType(.phonePad)
+                        Button("Cancel", role: .cancel) {}
+                        Button("Send") { submitPhone() }
+                    } message: {
+                        Text("Needed to send the links by SMS.")
+                    }
+
+                    Button { perform(.email) } label: {
+                        Label(session.normalizedEmail.map { "Send via Email to \($0)" } ?? "Send via Email",
+                              systemImage: "envelope.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .alert("Customer’s email", isPresented: $askEmail) {
+                        TextField("name@example.com", text: $emailDraft)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button("Cancel", role: .cancel) {}
+                        Button("Send") { submitEmail() }
+                    } message: {
+                        Text("Needed to send the links by email.")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -69,19 +115,30 @@ struct ShareView: View {
         }
         .navigationTitle("Share Photos")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showComposer) {
+        .sheet(isPresented: $showSMSComposer) {
             if let links, let phone = session.normalizedPhone {
                 MessageComposer(recipients: [phone], body: messageBody(for: links)) { result in
-                    showComposer = false
+                    showSMSComposer = false
                     if result == .sent { textSent = true }
                 }
                 .ignoresSafeArea()
             }
         }
-        .alert("This device can't send text messages", isPresented: $showCannotText) {
+        .sheet(isPresented: $showMailComposer) {
+            if let links, let email = session.normalizedEmail {
+                MailComposer(recipients: [email], subject: emailSubject, body: messageBody(for: links)) { result in
+                    showMailComposer = false
+                    if result == .sent { emailSent = true }
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .alert(notice?.title ?? "",
+               isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }),
+               presenting: notice) { _ in
             Button("OK", role: .cancel) {}
-        } message: {
-            Text("Use the QR codes instead, or “More options” to share the links another way.")
+        } message: { notice in
+            Text(notice.message)
         }
         .confirmationDialog("Start the next customer?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Clear Photos & Start Over", role: .destructive, action: onFinish)
@@ -106,6 +163,15 @@ struct ShareView: View {
         }
     }
 
+    private var sentSummary: String {
+        switch (textSent, emailSent) {
+        case (true, true): return "Links texted and emailed to \(session.firstName)"
+        case (true, false): return "Links texted to \(session.firstName)"
+        case (false, true): return "Links emailed to \(session.firstName)"
+        case (false, false): return "Uploaded"
+        }
+    }
+
     @ViewBuilder
     private var statusView: some View {
         switch state {
@@ -119,8 +185,7 @@ struct ShareView: View {
                 Text("Uploading \(done) of \(total)…")
             }
         case .uploaded:
-            Label(textSent ? "Links texted to \(session.firstName)" : "Uploaded",
-                  systemImage: "checkmark.circle.fill")
+            Label(sentSummary, systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         case .failed(let message):
             VStack(spacing: 4) {
@@ -190,6 +255,20 @@ struct ShareView: View {
 
     @MainActor
     private func perform(_ action: Action) {
+        // Make sure we have the contact detail this action needs before uploading anything.
+        switch action {
+        case .sms where session.normalizedPhone == nil:
+            phoneDraft = session.phoneNumber
+            askPhone = true
+            return
+        case .email where session.normalizedEmail == nil:
+            emailDraft = session.email
+            askEmail = true
+            return
+        default:
+            break
+        }
+
         if let links {
             run(action, links: links)
             return
@@ -199,13 +278,50 @@ struct ShareView: View {
     }
 
     @MainActor
+    private func submitPhone() {
+        guard PhoneNumber.normalize(phoneDraft) != nil else {
+            showNoticeAfterPrompt(Notice(title: "Invalid mobile number",
+                message: "“\(phoneDraft)” isn’t a valid mobile number. Use a leading + for international numbers."))
+            return
+        }
+        session.phoneNumber = phoneDraft
+        afterPromptDismisses { perform(.sms) }
+    }
+
+    @MainActor
+    private func submitEmail() {
+        guard EmailAddress.normalize(emailDraft) != nil else {
+            showNoticeAfterPrompt(Notice(title: "Invalid email", message: "“\(emailDraft)” isn’t a valid email address."))
+            return
+        }
+        session.email = emailDraft
+        afterPromptDismisses { perform(.email) }
+    }
+
+    /// Runs `work` once the entry prompt has finished dismissing, so another alert or
+    /// the Messages/Mail sheet can be presented reliably.
+    @MainActor
+    private func afterPromptDismisses(_ work: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            work()
+        }
+    }
+
+    @MainActor
+    private func showNoticeAfterPrompt(_ newNotice: Notice) {
+        afterPromptDismisses { notice = newNotice }
+    }
+
+    @MainActor
     private func upload(then action: Action) async {
         let photos = session.selectedPhotos
         guard !photos.isEmpty else { return }
         let total = photos.count
         state = .uploading(done: 0, total: total)
         do {
-            let urls = try await uploader.upload(photos.map(\.jpegData)) { done in
+            let urls = try await uploader.upload(photos.map(\.jpegData),
+                                                 folder: session.uploadFolderName) { done in
                 state = .uploading(done: done, total: total)
             }
             qrImages = urls.compactMap { QRCode.image(for: $0.absoluteString) }
@@ -221,12 +337,30 @@ struct ShareView: View {
         switch action {
         case .qr:
             withAnimation { showQR = true }
+
         case .sms:
             if MFMessageComposeViewController.canSendText() {
-                showComposer = true
+                showSMSComposer = true
             } else {
-                showCannotText = true
+                notice = Notice(title: "This device can’t send text messages",
+                                message: "Use the QR codes or email instead, or “More options” to share the links another way.")
                 withAnimation { showQR = true } // reveal "More options"
+            }
+
+        case .email:
+            if MFMailComposeViewController.canSendMail() {
+                showMailComposer = true
+            } else if let email = session.normalizedEmail,
+                      let url = MailComposer.mailtoURL(to: email, subject: emailSubject, body: messageBody(for: links)) {
+                // No account in Apple Mail: hand off to the default mail app (Gmail, Outlook, …).
+                openURL(url) { accepted in
+                    if accepted {
+                        emailSent = true // best guess: we can't see whether it was actually sent
+                    } else {
+                        notice = Notice(title: "No email app set up",
+                                        message: "Add an account in Settings → Apps → Mail, or use the QR codes or SMS instead.")
+                    }
+                }
             }
         }
     }

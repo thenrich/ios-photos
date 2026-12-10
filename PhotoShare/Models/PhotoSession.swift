@@ -34,6 +34,7 @@ final class PhotoSession {
 
     var customerName = ""
     var phoneNumber = ""
+    var email = ""
     private(set) var photos: [CapturedPhoto] = []
     /// Ordered, so the selection badges show 1...5 in the order tapped.
     private(set) var selectedIDs: [UUID] = []
@@ -45,9 +46,36 @@ final class PhotoSession {
     /// E.164 form (e.g. +15551234567), or nil if the number isn't valid.
     var normalizedPhone: String? { PhoneNumber.normalize(phoneNumber) }
 
+    /// Trimmed email address, or nil if it isn't a plausible address.
+    var normalizedEmail: String? { EmailAddress.normalize(email) }
+
     var firstName: String {
         customerName.trimmingCharacters(in: .whitespaces)
             .split(separator: " ").first.map(String.init) ?? ""
+    }
+
+    /// Customer's folder in S3, e.g. "José Núñez" + "(555) 123-4567" → "jose-nunez-4567".
+    /// Only a-z, 0-9 and "-", so it's safe in a URL without encoding.
+    var uploadFolderName: String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
+        let folded = customerName
+            .folding(options: [.diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+
+        var slug = ""
+        for scalar in folded.unicodeScalars {
+            if allowed.contains(scalar) {
+                slug.unicodeScalars.append(scalar)
+            } else if !slug.isEmpty, !slug.hasSuffix("-") {
+                slug.append("-") // spaces, apostrophes, etc. become a single dash
+            }
+        }
+        slug = String(slug.prefix(40))
+        while slug.hasSuffix("-") { slug.removeLast() }
+        if slug.isEmpty { slug = "customer" } // e.g. names in non-Latin scripts
+
+        let last4 = String(phoneNumber.filter(\.isNumber).suffix(4))
+        return last4.isEmpty ? slug : "\(slug)-\(last4)"
     }
 
     func add(_ photo: CapturedPhoto) {
@@ -73,8 +101,18 @@ final class PhotoSession {
     func reset() {
         customerName = ""
         phoneNumber = ""
+        email = ""
         photos = []
         selectedIDs = []
+    }
+}
+
+enum EmailAddress {
+    /// Deliberately simple: something@something.tld, no spaces. The mail app does the real validation.
+    static func normalize(_ input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"#
+        return trimmed.range(of: pattern, options: .regularExpression) != nil ? trimmed : nil
     }
 }
 

@@ -1,5 +1,7 @@
+import AWSClientRuntime
 import AWSS3
 import AWSSDKIdentity
+import ClientRuntime
 import Foundation
 import Security
 import Smithy
@@ -9,17 +11,52 @@ import SmithyIdentity
 /// one public link per photo, in the same order as the input.
 ///
 /// Uses the AWS SDK for Swift (signing, retries). The access key only has
-/// s3:PutObject on the bucket's `p/` folder (see aws/photoshare-bucket.yaml).
+/// s3:PutObject on the bucket's `p/` folder (see README.md).
 struct S3Uploader {
     enum UploadError: LocalizedError {
         case randomGenerationFailed
+        case s3(code: String, message: String, status: Int?)
 
         var errorDescription: String? {
-            "Couldn't generate a secure random name."
+            switch self {
+            case .randomGenerationFailed:
+                return "Couldn't generate a secure random name."
+            case .s3(let code, let message, let status):
+                let statusText = status.map { "HTTP \($0) " } ?? ""
+                let hint: String
+                switch code {
+                case "InvalidAccessKeyId", "SignatureDoesNotMatch":
+                    hint = "\nCheck accessKeyId / secretAccessKey in AppConfig.swift."
+                case "NoSuchBucket", "InvalidBucketName", "PermanentRedirect", "AuthorizationHeaderMalformed":
+                    hint = "\nCheck bucketName / region in AppConfig.swift."
+                case "AccessDenied":
+                    hint = "\nThe key isn't allowed to upload to this bucket's p/ folder."
+                case "RequestTimeTooSkewed":
+                    hint = "\nThe phone's clock is wrong: turn on Settings → General → Date & Time → Set Automatically."
+                default:
+                    hint = ""
+                }
+                return "\(statusText)\(code): \(message)\(hint)"
+            }
+        }
+
+        /// Turns the SDK's often-opaque errors into S3's actual error code and message.
+        static func from(_ error: Error) -> Error {
+            print("S3 upload error: \(String(reflecting: error))") // full detail in Xcode's console
+            guard let serviceError = error as? AWSServiceError else { return error }
+            let status = (error as? HTTPError)?.httpResponse.statusCode.rawValue
+            return UploadError.s3(
+                code: serviceError.errorCode ?? "UnknownError",
+                message: serviceError.message ?? "",
+                status: status
+            )
         }
     }
 
+    /// Uploads to `p/<folder>/<random>.jpg`, e.g. `p/jane-doe-4567/Xk3…Q.jpg`.
+    /// `folder` must contain only a-z, 0-9 and "-" (see PhotoSession.uploadFolderName).
     func upload(_ images: [Data],
+                folder: String,
                 progress: @escaping @MainActor @Sendable (Int) -> Void) async throws -> [URL] {
         let client = try await Self.makeClient()
 
@@ -27,7 +64,7 @@ struct S3Uploader {
             for (index, data) in images.enumerated() {
                 group.addTask {
                     let token = try Self.randomToken()
-                    let key = "\(AppConfig.keyPrefix)/\(token).jpg"
+                    let key = "\(AppConfig.keyPrefix)/\(folder)/\(token).jpg"
 
                     var input = PutObjectInput(
                         body: ByteStream.data(data),
@@ -35,7 +72,11 @@ struct S3Uploader {
                         key: key
                     )
                     input.contentType = "image/jpeg"
-                    _ = try await client.putObject(input: input)
+                    do {
+                        _ = try await client.putObject(input: input)
+                    } catch {
+                        throw UploadError.from(error)
+                    }
 
                     return (index, Self.publicURL(for: key))
                 }
