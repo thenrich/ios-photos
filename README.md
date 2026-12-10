@@ -10,7 +10,7 @@ An iOS app for taking photos of a customer and sending them up to 5 of them.
 - `<random>` is 32 bytes from iOS's secure random generator (`SecRandomCopyBytes`), written as 43 URL-safe characters. **Each photo gets its own link**, and nobody can guess it.
 - **Show QR Codes** shows one QR code per photo. The customer scans one, then you swipe to the next.
 - **Send via SMS** opens Messages with the customer's number and all the links already filled in, one per line. Staff tap Send. In iMessage the photos usually appear as previews.
-- **Send via Email** opens Mail with the customer's address, the subject *Your photos* and the same links filled in. If Apple Mail has no account set up, it opens the default mail app (Gmail, Outlook, …) instead.
+- **Send via Email** opens a pre-filled draft in the **Gmail app** if it's installed (sent from the Google account signed in there). Otherwise it uses Apple Mail, or the default mail app if Apple Mail has no account. To always use Apple Mail, set `preferGmailApp = false` in `AppConfig.swift`.
 - The mobile number and email are optional on the first screen. If you tap SMS or Email without the needed detail, the app asks for it before sending.
 - A link opens the photo itself. To keep it, the customer presses and holds it, then taps *Save to Photos* (iPhone) or *Download image* (Android).
 - The bucket allows reading a photo **only at its exact address**. Listing the bucket is never allowed, so nobody can browse it.

@@ -41,14 +41,28 @@ struct MailComposer: UIViewControllerRepresentable {
 
     /// mailto: URL for when the Mail app has no account set up.
     static func mailtoURL(to address: String, subject: String, body: String) -> URL? {
+        URL(string: "mailto:\(encodeAddress(address))?subject=\(encode(subject))&body=\(encode(body))")
+    }
+
+    /// Opens a pre-filled compose screen in the Gmail app (if installed).
+    /// Opening fails (rather than crashing) when Gmail isn't installed, so callers can fall back.
+    static func gmailURL(to address: String, subject: String, body: String) -> URL? {
+        URL(string: "googlegmail://co?to=\(encodeAddress(address))&subject=\(encode(subject))&body=\(encode(body))")
+    }
+
+    private static let unreserved: CharacterSet = {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
-        func encode(_ s: String) -> String {
-            s.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-        }
-        var addressAllowed = allowed
-        addressAllowed.insert("@")
-        let to = address.addingPercentEncoding(withAllowedCharacters: addressAllowed) ?? ""
-        return URL(string: "mailto:\(to)?subject=\(encode(subject))&body=\(encode(body))")
+        return allowed
+    }()
+
+    private static func encode(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+
+    private static func encodeAddress(_ s: String) -> String {
+        var allowed = unreserved
+        allowed.insert("@")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 }

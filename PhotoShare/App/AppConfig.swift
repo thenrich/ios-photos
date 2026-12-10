@@ -18,4 +18,9 @@ enum AppConfig {
 
     /// Country calling code prepended to numbers entered without a leading "+".
     static let defaultCountryCode = "1"
+
+    /// "Send via Email" opens a pre-filled draft in the Gmail app when it's installed
+    /// (sent from whichever Google account is signed in there). If Gmail isn't installed,
+    /// or this is false, it uses Apple Mail instead.
+    static let preferGmailApp = true
 }

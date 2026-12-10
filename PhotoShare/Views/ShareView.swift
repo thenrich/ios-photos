@@ -348,18 +348,36 @@ struct ShareView: View {
             }
 
         case .email:
-            if MFMailComposeViewController.canSendMail() {
-                showMailComposer = true
-            } else if let email = session.normalizedEmail,
-                      let url = MailComposer.mailtoURL(to: email, subject: emailSubject, body: messageBody(for: links)) {
-                // No account in Apple Mail: hand off to the default mail app (Gmail, Outlook, …).
-                openURL(url) { accepted in
+            guard let email = session.normalizedEmail else { return }
+            let body = messageBody(for: links)
+            if AppConfig.preferGmailApp,
+               let gmailURL = MailComposer.gmailURL(to: email, subject: emailSubject, body: body) {
+                // Opens a pre-filled draft in the Gmail app; if Gmail isn't installed, fall back to Mail.
+                openURL(gmailURL) { accepted in
                     if accepted {
                         emailSent = true // best guess: we can't see whether it was actually sent
                     } else {
-                        notice = Notice(title: "No email app set up",
-                                        message: "Add an account in Settings → Apps → Mail, or use the QR codes or SMS instead.")
+                        sendWithMailApp(to: email, body: body)
                     }
+                }
+            } else {
+                sendWithMailApp(to: email, body: body)
+            }
+        }
+    }
+
+    @MainActor
+    private func sendWithMailApp(to email: String, body: String) {
+        if MFMailComposeViewController.canSendMail() {
+            showMailComposer = true
+        } else if let url = MailComposer.mailtoURL(to: email, subject: emailSubject, body: body) {
+            // No account in Apple Mail: hand off to the default mail app (Gmail, Outlook, …).
+            openURL(url) { accepted in
+                if accepted {
+                    emailSent = true // best guess: we can't see whether it was actually sent
+                } else {
+                    notice = Notice(title: "No email app set up",
+                                    message: "Install Gmail or add an account in Settings → Apps → Mail, or use the QR codes or SMS instead.")
                 }
             }
         }
