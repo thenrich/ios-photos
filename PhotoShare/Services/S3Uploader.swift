@@ -72,6 +72,12 @@ struct S3Uploader {
                         key: key
                     )
                     input.contentType = "image/jpeg"
+                    // Readable file name, e.g. "jane-doe-4567-1.jpg". With downloadPhotoLinks,
+                    // browsers download the file instead of displaying it.
+                    let filename = "\(folder)-\(index + 1).jpg"
+                    input.contentDisposition = AppConfig.downloadPhotoLinks
+                        ? "attachment; filename=\"\(filename)\""
+                        : "inline; filename=\"\(filename)\""
                     do {
                         _ = try await client.putObject(input: input)
                     } catch {

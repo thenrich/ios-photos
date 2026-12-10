@@ -23,4 +23,10 @@ enum AppConfig {
     /// (sent from whichever Google account is signed in there). If Gmail isn't installed,
     /// or this is false, it uses Apple Mail instead.
     static let preferGmailApp = true
+
+    /// true: opening a photo link downloads the file (Android/computers save it directly;
+    /// iPhones ask "Download?" and save to the Files app, not Photos).
+    /// false: the photo is shown in the browser; press and hold → Save to Photos (best on iPhone).
+    /// Applies to photos uploaded after the change.
+    static let downloadPhotoLinks = true
 }

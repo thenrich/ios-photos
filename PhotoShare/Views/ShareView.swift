@@ -231,9 +231,9 @@ struct ShareView: View {
             .indexViewStyle(.page(backgroundDisplayMode: .always))
             .frame(height: 400)
 
-            Text(pages.count > 1
-                 ? "Scan each code with the phone’s camera, swiping to the next photo after each one. Press and hold an opened photo to save it."
-                 : "Scan with the phone’s camera, then press and hold the photo to save it.")
+            Text((pages.count > 1
+                  ? "Scan each code with the phone’s camera, swiping to the next photo after each one. "
+                  : "Scan with the phone’s camera. ") + saveInstructions)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -250,7 +250,14 @@ struct ShareView: View {
         let greeting = session.firstName.isEmpty ? "Hi!" : "Hi \(session.firstName)!"
         let intro = links.count == 1 ? "Here is your photo:" : "Here are your \(links.count) photos:"
         let list = links.map(\.absoluteString).joined(separator: "\n\n")
-        return "\(greeting) \(intro)\n\n\(list)\n\nOpen a link, then press and hold the photo to save it."
+        return "\(greeting) \(intro)\n\n\(list)\n\n\(saveInstructions)"
+    }
+
+    /// How the customer keeps a photo; depends on whether links download or display.
+    private var saveInstructions: String {
+        AppConfig.downloadPhotoLinks
+            ? "Open a link to download the photo. On iPhone, tap Download; it's saved in the Files app."
+            : "Open a link, then press and hold the photo to save it."
     }
 
     @MainActor

@@ -12,7 +12,7 @@ An iOS app for taking photos of a customer and sending them up to 5 of them.
 - **Send via SMS** opens Messages with the customer's number and all the links already filled in, one per line. Staff tap Send. In iMessage the photos usually appear as previews.
 - **Send via Email** opens a pre-filled draft in the **Gmail app** if it's installed (sent from the Google account signed in there). Otherwise it uses Apple Mail, or the default mail app if Apple Mail has no account. To always use Apple Mail, set `preferGmailApp = false` in `AppConfig.swift`.
 - The mobile number and email are optional on the first screen. If you tap SMS or Email without the needed detail, the app asks for it before sending.
-- A link opens the photo itself. To keep it, the customer presses and holds it, then taps *Save to Photos* (iPhone) or *Download image* (Android).
+- With `downloadPhotoLinks = true` (in `AppConfig.swift`), opening a link **downloads** the photo as e.g. `jane-doe-4567-1.jpg`. Android and computers save it directly; iPhones ask to download it and save it in the **Files** app. With `false`, the photo opens in the browser and the customer presses and holds it, then taps *Save to Photos* (best on iPhone).
 - The bucket allows reading a photo **only at its exact address**. Listing the bucket is never allowed, so nobody can browse it.
 - The app's AWS key can only **add** photos: it can't read, list or delete anything.
 - Photos are deleted automatically after `RetentionDays` (30 by default).
